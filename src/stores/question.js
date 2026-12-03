@@ -121,6 +121,23 @@ export const useQuestionStore = defineStore('question', {
       } finally {
         this.loading = false
       }
+    },
+
+    async bulkDeleteQuestions(assignmentId, questionIds) {
+      this.loading = true
+      try {
+        const { data } = await api.post(`/teacher/assignments/${assignmentId}/questions/bulk-delete`, {
+          questionIds
+        })
+        const idSet = new Set(questionIds.map(Number))
+        this.questions = this.questions.filter(q => !idSet.has(q.id))
+        return data.data
+      } catch (err) {
+        console.error('Failed to bulk delete questions:', err)
+        throw err
+      } finally {
+        this.loading = false
+      }
     }
   }
 })

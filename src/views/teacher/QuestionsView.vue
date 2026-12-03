@@ -51,6 +51,8 @@ const selectedQuestion = ref(null)
 const isSubmitting = ref(false)
 const deleteModalOpen = ref(false)
 const questionToDelete = ref(null)
+const selectedQuestionIds = ref([])
+const bulkDeleteModalOpen = ref(false)
 const showMobileNavigator = ref(false)
 
 const importModalOpen = ref(false)
@@ -80,6 +82,66 @@ const isTargetMet = computed(() => {
   if (!assignment.value) return false
   return assignmentQuestions.value.length >= totalTarget.value
 })
+
+const selectedCount = computed(() => selectedQuestionIds.value.length)
+
+const allVisibleSelected = computed(() => {
+  if (assignmentQuestions.value.length === 0) return false
+  return assignmentQuestions.value.every(q => selectedQuestionIds.value.includes(q.id))
+})
+
+const isSomeVisibleSelected = computed(() => {
+  return assignmentQuestions.value.some(q => selectedQuestionIds.value.includes(q.id)) && !allVisibleSelected.value
+})
+
+const isQuestionSelected = (id) => selectedQuestionIds.value.includes(id)
+
+const toggleSelectQuestion = (id) => {
+  const idx = selectedQuestionIds.value.indexOf(id)
+  if (idx === -1) {
+    selectedQuestionIds.value.push(id)
+  } else {
+    selectedQuestionIds.value.splice(idx, 1)
+  }
+}
+
+const toggleSelectAll = () => {
+  if (allVisibleSelected.value) {
+    const visibleIds = new Set(assignmentQuestions.value.map(q => q.id))
+    selectedQuestionIds.value = selectedQuestionIds.value.filter(id => !visibleIds.has(id))
+  } else {
+    const merged = new Set(selectedQuestionIds.value)
+    assignmentQuestions.value.forEach(q => merged.add(q.id))
+    selectedQuestionIds.value = Array.from(merged)
+  }
+}
+
+const clearSelection = () => {
+  selectedQuestionIds.value = []
+}
+
+const confirmBulkDelete = () => {
+  if (selectedQuestionIds.value.length === 0) return
+  bulkDeleteModalOpen.value = true
+}
+
+const handleBulkDelete = async () => {
+  if (selectedQuestionIds.value.length === 0) return
+  isSubmitting.value = true
+  try {
+    const idsToDelete = [...selectedQuestionIds.value]
+    const res = await questionStore.bulkDeleteQuestions(assignmentId.value, idsToDelete)
+    const deletedSet = new Set(idsToDelete)
+    expandedQuestions.value = expandedQuestions.value.filter(id => !deletedSet.has(id))
+    selectedQuestionIds.value = []
+    bulkDeleteModalOpen.value = false
+    uiStore.addToast(`${res?.deletedCount ?? idsToDelete.length} soal berhasil dihapus`, 'success')
+  } catch (error) {
+    uiStore.addToast(error.message || 'Gagal menghapus soal terpilih', 'error')
+  } finally {
+    isSubmitting.value = false
+  }
+}
 
 const toggleExpand = (id) => {
   const index = expandedQuestions.value.indexOf(id)
@@ -151,7 +213,9 @@ const handleDelete = async () => {
   if (!questionToDelete.value) return
   isSubmitting.value = true
   try {
-    await questionStore.deleteQuestion(questionToDelete.value.id)
+    const deletedId = questionToDelete.value.id
+    await questionStore.deleteQuestion(deletedId)
+    selectedQuestionIds.value = selectedQuestionIds.value.filter(id => id !== deletedId)
     uiStore.addToast('Soal berhasil dihapus', 'success')
     deleteModalOpen.value = false
     questionToDelete.value = null
@@ -428,7 +492,7 @@ onMounted(async () => {
         </div>
 
         <!-- Toolbar -->
-        <div class="flex justify-between items-center bg-white p-2 rounded-lg border border-slate-200 shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 bg-white p-3 rounded-lg border border-slate-200 shadow-sm">
           <div class="w-full sm:max-w-sm">
             <BaseInput 
               name="search" 
@@ -437,6 +501,40 @@ onMounted(async () => {
               :icon="Search"
               class="!mb-0"
             />
+          </div>
+
+          <div v-if="assignmentQuestions.length > 0" class="flex flex-wrap items-center gap-3 justify-between sm:justify-end">
+            <label class="inline-flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                :checked="allVisibleSelected"
+                :indeterminate="isSomeVisibleSelected"
+                @change="toggleSelectAll"
+                class="w-4 h-4 rounded border-slate-300 text-primary-blue focus:ring-primary-blue cursor-pointer"
+              />
+              <span>Pilih Semua</span>
+            </label>
+
+            <template v-if="selectedCount > 0">
+              <span class="text-xs font-semibold bg-blue-50 text-primary-blue px-2.5 py-1 rounded-full border border-blue-200">
+                {{ selectedCount }} dipilih
+              </span>
+              <BaseButton
+                variant="secondary"
+                size="sm"
+                @click="clearSelection"
+              >
+                Batal
+              </BaseButton>
+              <BaseButton
+                variant="danger"
+                size="sm"
+                @click="confirmBulkDelete"
+              >
+                <Trash2 class="w-4 h-4 mr-1.5" />
+                Hapus ({{ selectedCount }})
+              </BaseButton>
+            </template>
           </div>
         </div>
 
@@ -465,12 +563,22 @@ onMounted(async () => {
             v-for="(question, index) in assignmentQuestions" 
             :key="question.id"
             :id="`question-${index + 1}`"
-            class="bg-white rounded-xl border border-slate-200 shadow-sm hover:border-slate-300 transition-colors"
+            class="bg-white rounded-xl border shadow-sm transition-colors"
+            :class="isQuestionSelected(question.id) ? 'border-primary-blue ring-1 ring-primary-blue/20 bg-blue-50/20' : 'border-slate-200 hover:border-slate-300'"
           >
-            <div class="p-4 sm:p-5 flex items-start gap-4">
-              <!-- Number -->
-              <div class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center font-bold text-slate-600 shrink-0 text-sm">
-                {{ index + 1 }}
+            <div class="p-4 sm:p-5 flex items-start gap-3 sm:gap-4">
+              <!-- Checkbox & Number -->
+              <div class="flex items-center gap-2.5 shrink-0 pt-0.5">
+                <input
+                  type="checkbox"
+                  :checked="isQuestionSelected(question.id)"
+                  @change="toggleSelectQuestion(question.id)"
+                  :aria-label="`Pilih soal nomor ${index + 1}`"
+                  class="w-4 h-4 rounded border-slate-300 text-primary-blue focus:ring-primary-blue cursor-pointer"
+                />
+                <div class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center font-bold text-slate-600 text-sm">
+                  {{ index + 1 }}
+                </div>
               </div>
               
               <!-- Content -->
@@ -637,6 +745,24 @@ onMounted(async () => {
         <div class="mt-6 flex justify-end space-x-3">
           <BaseButton variant="secondary" @click="deleteModalOpen = false" :disabled="isSubmitting">Batal</BaseButton>
           <BaseButton variant="danger" @click="handleDelete" :loading="isSubmitting">Hapus</BaseButton>
+        </div>
+      </div>
+    </BaseModal>
+
+    <!-- Bulk Delete Confirmation -->
+    <BaseModal
+      :isOpen="bulkDeleteModalOpen"
+      title="Hapus Soal Terpilih"
+      @close="bulkDeleteModalOpen = false"
+      maxWidth="max-w-sm"
+    >
+      <div class="py-4">
+        <p class="text-slate-600">
+          Apakah Anda yakin ingin menghapus <span class="font-bold text-slate-800">{{ selectedCount }} soal</span> terpilih? Semua soal yang dipilih akan dihapus permanen dari daftar.
+        </p>
+        <div class="mt-6 flex justify-end space-x-3">
+          <BaseButton variant="secondary" @click="bulkDeleteModalOpen = false" :disabled="isSubmitting">Batal</BaseButton>
+          <BaseButton variant="danger" @click="handleBulkDelete" :loading="isSubmitting">Hapus {{ selectedCount }} Soal</BaseButton>
         </div>
       </div>
     </BaseModal>
