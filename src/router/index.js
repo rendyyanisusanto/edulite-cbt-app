@@ -92,6 +92,12 @@ const router = createRouter({
           meta: { title: 'Detail Jadwal Ujian', description: 'Informasi lengkap dan daftar peserta ujian' }
         },
         {
+          path: 'approvals',
+          name: 'admin-approvals',
+          component: () => import('@/views/admin/ApprovalsView.vue'),
+          meta: { title: 'Approval Ujian', description: 'Kelola persetujuan peserta ujian CBT' }
+        },
+        {
           path: 'monitoring',
           name: 'admin-monitoring',
           component: MonitoringListView,

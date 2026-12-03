@@ -9,7 +9,8 @@ import {
   UserCheck, 
   Users,
   Activity, 
-  Settings 
+  Settings,
+  ShieldCheck
 } from 'lucide-vue-next'
 
 const route = useRoute()
@@ -26,7 +27,8 @@ const menuGroups = [
     items: [
       { name: 'Ujian', path: '/admin/exams', icon: FileText },
       { name: 'Penugasan Guru', path: '/admin/assignments', icon: UserCheck },
-      { name: 'Jadwal Ujian', path: '/admin/schedules', icon: Activity }
+      { name: 'Jadwal Ujian', path: '/admin/schedules', icon: Activity },
+      { name: 'Approval Ujian', path: '/admin/approvals', icon: ShieldCheck }
     ]
   },
   {
