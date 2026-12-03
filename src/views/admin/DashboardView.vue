@@ -17,7 +17,6 @@ const { user } = storeToRefs(authStore)
 const { exams, loading: examsLoading } = storeToRefs(examStore)
 const { allEnrichedAssignments: assignments, loading: assignmentsLoading } = storeToRefs(assignmentStore)
 
-const recentExams = ref([])
 const currentDate = ref('')
 
 onMounted(async () => {
@@ -27,24 +26,33 @@ onMounted(async () => {
 
   await examStore.fetchExams()
   await assignmentStore.fetchAllAssignments()
-  recentExams.value = exams.value.slice(0, 5) // Show top 5
 })
 
 const isLoading = computed(() => examsLoading.value || assignmentsLoading.value)
 
+const nonFinishedExams = computed(() =>
+  exams.value.filter(e => (e.status || '').toUpperCase() !== 'FINISHED')
+)
+
+const recentExams = computed(() => nonFinishedExams.value.slice(0, 5))
+
+const activeAssignments = computed(() =>
+  assignments.value.filter(a => (a.examStatus || '').toUpperCase() !== 'FINISHED')
+)
+
 // Computed Stats
 const stats = computed(() => {
-  const totalExams = exams.value.length
-  const activeExams = exams.value.filter(e => e.status === 'aktif').length
+  const totalExams = nonFinishedExams.value.length
+  const activeExams = nonFinishedExams.value.filter(e => ['PUBLISHED', 'AKTIF'].includes((e.status || '').toUpperCase())).length
   
   // Unique teachers assigned
-  const uniqueTeachers = new Set(assignments.value.map(a => a.teacherId)).size
+  const uniqueTeachers = new Set(activeAssignments.value.map(a => a.teacherId)).size
   
   // Dummy student count based on active exams (e.g. 108 per exam)
   const studentCount = activeExams * 108
 
   return [
-    { label: 'Total Ujian', value: totalExams, subtext: 'Semua ujian di sistem', icon: FileText, color: 'text-primary-blue', bg: 'bg-blue-100' },
+    { label: 'Total Ujian', value: totalExams, subtext: 'Ujian belum selesai di sistem', icon: FileText, color: 'text-primary-blue', bg: 'bg-blue-100' },
     { label: 'Ujian Aktif', value: activeExams, subtext: 'Sedang berlangsung', icon: Activity, color: 'text-green-600', bg: 'bg-green-100' },
     { label: 'Guru Ditugaskan', value: uniqueTeachers, subtext: 'Guru membuat soal', icon: UserCheck, color: 'text-amber-600', bg: 'bg-amber-100' },
     { label: 'Peserta Ujian', value: studentCount, subtext: 'Estimasi terdaftar', icon: Users, color: 'text-purple-600', bg: 'bg-purple-100' },
@@ -53,10 +61,10 @@ const stats = computed(() => {
 
 // Assignment Summary Stats
 const assignmentSummary = computed(() => {
-  const all = assignments.value.length
-  const siap = assignments.value.filter(a => a.status === 'Siap').length
-  const proses = assignments.value.filter(a => a.status === 'Proses').length
-  const belumMulai = assignments.value.filter(a => a.status === 'Belum Mulai').length
+  const all = activeAssignments.value.length
+  const siap = activeAssignments.value.filter(a => a.status === 'Siap' || a.status === 'READY').length
+  const proses = activeAssignments.value.filter(a => a.status === 'Proses' || a.status === 'IN_PROGRESS').length
+  const belumMulai = activeAssignments.value.filter(a => a.status === 'Belum Mulai' || a.status === 'NOT_STARTED').length
 
   return { all, siap, proses, belumMulai }
 })
@@ -146,7 +154,7 @@ const assignmentSummary = computed(() => {
                 class="border-b border-slate-100 last:border-0 hover:bg-slate-50/50 transition-colors"
               >
                 <td class="px-6 py-4">
-                  <div class="font-semibold text-slate-900">{{ exam.name }}</div>
+                  <div class="font-semibold text-slate-900">{{ exam.title || exam.name }}</div>
                   <div class="text-xs text-slate-500 mt-0.5">{{ exam.code }}</div>
                   <div class="text-xs text-slate-500 mt-1 sm:hidden">
                     {{ exam.academicYear }} • Semester {{ exam.semester }}

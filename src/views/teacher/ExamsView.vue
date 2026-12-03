@@ -1,13 +1,11 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useAssignmentStore } from '@/stores/assignment'
 import { useExamStore } from '@/stores/exam'
 import { storeToRefs } from 'pinia'
-import { Search, Filter, Calendar, BookOpen, Users } from 'lucide-vue-next'
-import BaseInput from '@/components/common/BaseInput.vue'
-import BaseSelect from '@/components/common/BaseSelect.vue'
+import { Search, Calendar, BookOpen, Users } from 'lucide-vue-next'
 import BaseButton from '@/components/common/BaseButton.vue'
 import Skeleton from '@/components/common/Skeleton.vue'
 
@@ -22,6 +20,8 @@ const loading = computed(() => assignmentsLoading.value)
 
 // Local state for filters
 const searchQuery = ref('')
+const examStateFilter = ref('semua') // 'semua' | 'aktif'
+const examFilter = ref('') // specific exam id
 const statusFilter = ref('semua')
 
 const statusOptions = [
@@ -29,23 +29,57 @@ const statusOptions = [
   { label: 'Belum Mulai', value: 'Belum Mulai' },
   { label: 'Proses', value: 'Proses' },
   { label: 'Siap', value: 'Siap' },
-  { label: 'Selesai', value: 'Selesai' } // Mocking a completed assignment state
+  { label: 'Selesai', value: 'Selesai' }
 ]
 
 const teacherAssignments = computed(() => {
   return assignments.value.map(a => {
-    const displayStatus = a.status === 'READY' ? 'Siap' : 
+    const examStatus = (a.exam?.status || '').toUpperCase()
+    const isFinished = examStatus === 'FINISHED'
+    const displayStatus = isFinished ? 'Selesai' :
+                          a.status === 'READY' ? 'Siap' : 
                           a.status === 'IN_PROGRESS' ? 'Proses' : 'Belum Mulai'
                           
     return {
       ...a,
+      isFinished,
       displayStatus
     }
   })
 })
 
+const examOptions = computed(() => {
+  const map = new Map()
+  for (const a of teacherAssignments.value) {
+    if (examStateFilter.value === 'aktif' && a.isFinished) continue
+    if (a.exam?.id && !map.has(a.exam.id)) {
+      map.set(a.exam.id, {
+        value: String(a.exam.id),
+        label: a.isFinished ? `${a.exam.title} (Selesai)` : a.exam.title
+      })
+    }
+  }
+  return Array.from(map.values())
+})
+
+watch(examStateFilter, () => {
+  if (examFilter.value && !examOptions.value.some(opt => opt.value === examFilter.value)) {
+    examFilter.value = ''
+  }
+})
+
 const filteredAssignments = computed(() => {
   let result = teacherAssignments.value
+
+  // Exam active/all filter
+  if (examStateFilter.value === 'aktif') {
+    result = result.filter(a => !a.isFinished)
+  }
+
+  // Specific exam filter
+  if (examFilter.value) {
+    result = result.filter(a => String(a.exam?.id) === examFilter.value)
+  }
 
   // Search filter
   if (searchQuery.value) {
@@ -75,7 +109,7 @@ const getStatusColor = (status) => {
     case 'Belum Mulai': return 'bg-slate-100 text-slate-700 border-slate-200'
     case 'Proses': return 'bg-amber-100 text-amber-700 border-amber-200'
     case 'Siap': return 'bg-green-100 text-green-700 border-green-200'
-    case 'Selesai': return 'bg-blue-100 text-blue-700 border-blue-200'
+    case 'Selesai': return 'bg-slate-200 text-slate-600 border-slate-300'
     default: return 'bg-slate-100 text-slate-700 border-slate-200'
   }
 }
@@ -114,21 +148,43 @@ onMounted(async () => {
     </div>
 
     <!-- Filters -->
-    <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row gap-4">
-      <div class="flex-1">
-        <BaseInput 
-          name="search" 
-          v-model="searchQuery" 
+    <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col lg:flex-row gap-3">
+      <div class="relative flex-1">
+        <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+        <input 
+          v-model="searchQuery"
+          type="text" 
           placeholder="Cari ujian / mapel / kelas..." 
-          :icon="Search"
-        />
+          class="w-full pl-9 pr-4 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-primary-blue focus:border-primary-blue outline-none transition-all bg-white"
+        >
       </div>
-      <div class="w-full sm:w-48 shrink-0">
-        <BaseSelect 
-          name="status" 
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 lg:w-[55%] shrink-0">
+        <select 
+          v-model="examStateFilter" 
+          class="border border-slate-300 text-sm rounded-lg py-2 px-3 focus:ring-2 focus:ring-primary-blue focus:border-primary-blue bg-white w-full outline-none"
+        >
+          <option value="semua">Semua Ujian</option>
+          <option value="aktif">Ujian Sedang Aktif</option>
+        </select>
+
+        <select 
+          v-model="examFilter" 
+          class="border border-slate-300 text-sm rounded-lg py-2 px-3 focus:ring-2 focus:ring-primary-blue focus:border-primary-blue bg-white w-full outline-none"
+        >
+          <option value="">Pilih Ujian (Semua)</option>
+          <option v-for="opt in examOptions" :key="opt.value" :value="opt.value">
+            {{ opt.label }}
+          </option>
+        </select>
+
+        <select 
           v-model="statusFilter" 
-          :options="statusOptions"
-        />
+          class="border border-slate-300 text-sm rounded-lg py-2 px-3 focus:ring-2 focus:ring-primary-blue focus:border-primary-blue bg-white w-full outline-none"
+        >
+          <option v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
+            {{ opt.label }}
+          </option>
+        </select>
       </div>
     </div>
 
@@ -153,22 +209,36 @@ onMounted(async () => {
       <div 
         v-for="assignment in filteredAssignments" 
         :key="assignment.id"
-        class="bg-white rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-shadow flex flex-col overflow-hidden"
+        class="rounded-xl border shadow-sm transition-all flex flex-col overflow-hidden"
+        :class="assignment.isFinished 
+          ? 'bg-slate-50/90 border-slate-200 opacity-65 grayscale-[30%]' 
+          : 'bg-white border-slate-200 hover:shadow-md'"
       >
-        <div class="p-5 border-b border-slate-100">
-          <div class="flex justify-between items-start mb-3">
+        <div class="p-5 border-b" :class="assignment.isFinished ? 'border-slate-200/80' : 'border-slate-100'">
+          <div class="flex justify-between items-start gap-2 mb-3">
             <span 
-              class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border"
+              class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border shrink-0"
               :class="getStatusColor(assignment.displayStatus)"
             >
-              {{ assignment.displayStatus }}
+              {{ assignment.isFinished ? 'Selesai (Nonaktif)' : assignment.displayStatus }}
             </span>
-            <span class="text-xs text-slate-400 font-medium bg-slate-50 px-2 py-1 rounded">{{ assignment.exam.title }}</span>
+            <span 
+              class="text-xs font-medium px-2 py-1 rounded truncate max-w-[60%]"
+              :class="assignment.isFinished ? 'bg-slate-200/70 text-slate-500' : 'bg-slate-50 text-slate-400'"
+              :title="assignment.exam.title"
+            >
+              {{ assignment.exam.title }}
+            </span>
           </div>
           
-          <h3 class="font-bold text-lg text-slate-900 leading-tight mb-1">{{ assignment.subject.name }}</h3>
+          <h3 
+            class="font-bold text-lg leading-tight mb-1"
+            :class="assignment.isFinished ? 'text-slate-600' : 'text-slate-900'"
+          >
+            {{ assignment.subject.name }}
+          </h3>
           
-          <div class="flex items-center text-sm text-slate-500 space-x-4 mt-3">
+          <div class="flex items-center text-sm space-x-4 mt-3" :class="assignment.isFinished ? 'text-slate-400' : 'text-slate-500'">
             <div class="flex items-center">
               <Users class="w-4 h-4 mr-1.5" />
               <span>{{ assignment.class.name }}</span>
@@ -180,16 +250,20 @@ onMounted(async () => {
           </div>
         </div>
 
-        <div class="p-5 bg-slate-50/50 flex-1 flex flex-col">
+        <div class="p-5 flex-1 flex flex-col" :class="assignment.isFinished ? 'bg-slate-100/60' : 'bg-slate-50/50'">
           <div class="mb-5">
             <div class="flex justify-between text-sm mb-1.5">
-              <span class="text-slate-600 font-medium">Progress Soal</span>
-              <span class="font-bold text-slate-900">{{ assignment.totalQuestionCount }} / {{ assignment.targetChoiceQuestions + assignment.targetEssayQuestions }}</span>
+              <span :class="assignment.isFinished ? 'text-slate-500' : 'text-slate-600 font-medium'">Progress Soal</span>
+              <span class="font-bold" :class="assignment.isFinished ? 'text-slate-600' : 'text-slate-900'">
+                {{ assignment.totalQuestionCount }} / {{ assignment.targetChoiceQuestions + assignment.targetEssayQuestions }}
+              </span>
             </div>
             <div class="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
               <div 
                 class="h-2 rounded-full transition-all duration-500" 
-                :class="assignment.totalProgress >= 100 && (assignment.targetChoiceQuestions + assignment.targetEssayQuestions) > 0 ? 'bg-green-500' : 'bg-primary-blue'"
+                :class="assignment.isFinished 
+                  ? 'bg-slate-400' 
+                  : (assignment.totalProgress >= 100 && (assignment.targetChoiceQuestions + assignment.targetEssayQuestions) > 0 ? 'bg-green-500' : 'bg-primary-blue')"
                 :style="{ width: assignment.totalProgress + '%' }"
               ></div>
             </div>
@@ -197,10 +271,10 @@ onMounted(async () => {
           
           <div class="mt-auto">
             <BaseButton 
-              variant="primary" 
+              :variant="assignment.isFinished ? 'secondary' : 'primary'" 
               block 
               @click="handleAction(assignment)"
-              :class="{'bg-slate-800 hover:bg-slate-900 focus:ring-slate-800': assignment.displayStatus === 'Selesai'}"
+              :class="assignment.isFinished ? '!bg-slate-200/80 !text-slate-600 !border-slate-300 hover:!bg-slate-200' : ''"
             >
               {{ getActionLabel(assignment.displayStatus) }}
             </BaseButton>

@@ -22,14 +22,16 @@ const { user } = storeToRefs(authStore)
 const { allEnrichedAssignments: assignments, loading } = storeToRefs(assignmentStore)
 
 const teacherAssignments = computed(() => {
-  return assignments.value.map(a => {
-    const displayStatus = a.status === 'READY' ? 'Siap' : 
-                          a.status === 'IN_PROGRESS' ? 'Proses' : 'Belum Mulai'
-    return {
-      ...a,
-      displayStatus
-    }
-  })
+  return assignments.value
+    .filter(a => (a.exam?.status || '').toUpperCase() !== 'FINISHED')
+    .map(a => {
+      const displayStatus = a.status === 'READY' ? 'Siap' : 
+                            a.status === 'IN_PROGRESS' ? 'Proses' : 'Belum Mulai'
+      return {
+        ...a,
+        displayStatus
+      }
+    })
 })
 
 const stats = computed(() => {
