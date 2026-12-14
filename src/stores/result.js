@@ -67,6 +67,12 @@ export const useResultStore = defineStore('result', {
       }
     },
     
+    async regenerateExpired(assignmentId) {
+      const { data } = await api.post(`/teacher/assignments/${assignmentId}/results/regenerate`)
+      await this.fetchResultsByAssignment(assignmentId)
+      return data
+    },
+
     async fetchStudentResult(assignmentId, studentId) {
       this.loading = true
       this.error = null

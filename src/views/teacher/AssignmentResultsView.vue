@@ -48,6 +48,31 @@ const filteredResults = computed(() => {
   return list
 })
 
+const expiredCount = computed(() => assignmentResults.value.filter(r => r.attemptStatus === 'TIME_EXPIRED').length)
+const regenerating = ref(false)
+
+const statusLabel = (r) => {
+  if (r.attemptStatus === 'TIME_EXPIRED') return 'Waktu Habis'
+  return r.status === 'completed' ? 'Selesai' : 'Belum Selesai'
+}
+const statusClass = (r) => {
+  if (r.attemptStatus === 'TIME_EXPIRED') return 'bg-red-100 text-red-700'
+  return r.status === 'completed' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
+}
+
+const regenerateExpired = async () => {
+  regenerating.value = true
+  try {
+    const res = await resultStore.regenerateExpired(assignmentId.value)
+    alert(res?.message || 'Berhasil digenerate ulang')
+  } catch (e) {
+    console.error(e)
+    alert('Gagal generate ulang nilai')
+  } finally {
+    regenerating.value = false
+  }
+}
+
 onMounted(async () => {
   try {
     assignment.value = await assignmentStore.fetchTeacherAssignmentById(assignmentId.value)
@@ -71,7 +96,15 @@ onMounted(async () => {
         <h1 class="text-2xl font-bold text-slate-900 leading-tight">Hasil Ujian: {{ assignment?.subject?.name }}</h1>
         <p class="text-slate-600 mt-1">{{ assignment?.class?.name }} &mdash; {{ assignment?.exam?.title }}</p>
       </div>
-      <div>
+      <div class="flex gap-2">
+        <BaseButton
+          v-if="expiredCount > 0"
+          variant="outline"
+          :disabled="regenerating"
+          @click="regenerateExpired"
+        >
+          {{ regenerating ? 'Memproses...' : `Generate Ulang Nilai (${expiredCount} Waktu Habis)` }}
+        </BaseButton>
         <BaseButton 
           v-if="summary.essayPending > 0"
           @click="router.push(`/teacher/assignments/${assignmentId}/grade-essays`)"
@@ -195,9 +228,9 @@ onMounted(async () => {
               <td class="px-6 py-4 text-center">
                 <span 
                   class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium"
-                  :class="result.status === 'completed' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'"
+                  :class="statusClass(result)"
                 >
-                  {{ result.status === 'completed' ? 'Selesai' : 'Belum Selesai' }}
+                  {{ statusLabel(result) }}
                 </span>
               </td>
               <td class="px-6 py-4 text-center">
@@ -226,9 +259,9 @@ onMounted(async () => {
             <h3 class="font-bold text-slate-900 text-lg">{{ result.studentName }}</h3>
             <span 
               class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium"
-              :class="result.status === 'completed' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'"
+              :class="statusClass(result)"
             >
-              {{ result.status === 'completed' ? 'Selesai' : 'Belum Selesai' }}
+              {{ statusLabel(result) }}
             </span>
           </div>
           
