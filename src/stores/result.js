@@ -29,7 +29,7 @@ export const useResultStore = defineStore('result', {
       if (completed > 0) {
         const totalScore = assignmentResults
           .filter(r => r.status === 'completed')
-          .reduce((sum, r) => sum + (r.finalScore || 0), 0)
+          .reduce((sum, r) => sum + (Number(r.finalScore) || 0), 0)
         average = Number((totalScore / completed).toFixed(1))
       }
       
@@ -51,12 +51,16 @@ export const useResultStore = defineStore('result', {
       this.error = null
       try {
         const { data } = await api.get(`/teacher/assignments/${assignmentId}/results`)
-        const mappedData = data.data.map(r => ({
-          ...r,
-          assignmentId: Number(assignmentId),
-          status: ['SUBMITTED', 'TIME_EXPIRED', 'COMPLETED'].includes(r.attemptStatus) ? 'completed' : 'pending',
-          score: r.finalScore || 0
-        }))
+        const mappedData = data.data.map(r => {
+          const numericScore = r.finalScore !== null && r.finalScore !== undefined ? Number(r.finalScore) : 0
+          return {
+            ...r,
+            assignmentId: Number(assignmentId),
+            status: ['SUBMITTED', 'TIME_EXPIRED', 'COMPLETED'].includes(r.attemptStatus) ? 'completed' : 'pending',
+            finalScore: r.finalScore !== null && r.finalScore !== undefined ? numericScore : null,
+            score: Number.isNaN(numericScore) ? 0 : numericScore
+          }
+        })
         this.results = this.results.filter(r => r.assignmentId !== Number(assignmentId)).concat(mappedData)
         return mappedData
       } catch (err) {
