@@ -10,6 +10,7 @@ import autoTable from 'jspdf-autotable'
 import BaseInput from '@/components/common/BaseInput.vue'
 import BaseSelect from '@/components/common/BaseSelect.vue'
 import BaseButton from '@/components/common/BaseButton.vue'
+import BaseModal from '@/components/common/BaseModal.vue'
 import Skeleton from '@/components/common/Skeleton.vue'
 
 const route = useRoute()
@@ -52,7 +53,17 @@ const filteredResults = computed(() => {
 
 const expiredCount = computed(() => assignmentResults.value.filter(r => r.attemptStatus === 'TIME_EXPIRED').length)
 const regenerating = ref(false)
+const showPrintModal = ref(false)
+const generalNote = ref('')
 const notes = ref({})
+
+const openPrintModal = () => {
+  if (filteredResults.value.length === 0) {
+    alert('Tidak ada data hasil ujian untuk dicetak')
+    return
+  }
+  showPrintModal.value = true
+}
 
 const statusLabel = (r) => {
   if (r.attemptStatus === 'TIME_EXPIRED') return 'Waktu Habis'
@@ -82,22 +93,58 @@ const exportPDF = () => {
     return
   }
 
-  const doc = new jsPDF()
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+  const pageWidth = doc.internal.pageSize.getWidth()
+  const pageHeight = doc.internal.pageSize.getHeight()
+  const margin = 14
+  const contentWidth = pageWidth - margin * 2
+
   const subjectName = assignment.value?.subject?.name || '-'
   const className = assignment.value?.class?.name || '-'
   const examTitle = assignment.value?.exam?.title || '-'
+  const printDate = new Date().toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  })
 
-  doc.setFontSize(15)
+  // Header
+  doc.setFontSize(14)
   doc.setFont(undefined, 'bold')
-  doc.text(`Hasil Ujian: ${subjectName}`, 14, 16)
+  doc.setTextColor(15, 23, 42)
+  doc.text('LAPORAN HASIL UJIAN', margin, 16)
 
-  doc.setFontSize(10)
+  doc.setFontSize(10.5)
   doc.setFont(undefined, 'normal')
-  doc.text(`Kelas: ${className}  |  Ujian: ${examTitle}`, 14, 23)
+  doc.setTextColor(51, 65, 85)
+  doc.text(`${subjectName} — ${className}`, margin, 22)
+
+  doc.setDrawColor(37, 99, 235)
+  doc.setLineWidth(0.6)
+  doc.line(margin, 25, pageWidth - margin, 25)
+
+  // Metadata & Summary Box
+  doc.setFillColor(248, 250, 252)
+  doc.setDrawColor(226, 232, 240)
+  doc.setLineWidth(0.3)
+  doc.roundedRect(margin, 29, contentWidth, 18, 2, 2, 'FD')
+
+  doc.setFontSize(9)
+  doc.setTextColor(51, 65, 85)
+  doc.setFont(undefined, 'bold')
+  doc.text('Ujian:', margin + 4, 35)
+  doc.setFont(undefined, 'normal')
+  doc.text(examTitle, margin + 15, 35)
+
+  doc.setFont(undefined, 'bold')
+  doc.text('Ringkasan:', margin + 4, 42)
+  doc.setFont(undefined, 'normal')
   doc.text(
-    `Peserta: ${summary.value.participants}  |  Selesai: ${summary.value.completed}  |  Belum Selesai: ${summary.value.pending}  |  Rata-rata: ${summary.value.average}`,
-    14,
-    29
+    `Peserta: ${summary.value.participants}   |   Selesai: ${summary.value.completed}   |   Belum Selesai: ${summary.value.pending}   |   Rata-rata: ${summary.value.average}`,
+    margin + 23,
+    42
   )
 
   const tableData = filteredResults.value.map((r, index) => [
@@ -111,25 +158,81 @@ const exportPDF = () => {
   ])
 
   autoTable(doc, {
-    startY: 35,
+    startY: 52,
     head: [['No', 'Nama Siswa', 'PG (B/S)', 'Essay', 'Nilai', 'Status', 'Catatan']],
     body: tableData,
     theme: 'grid',
-    styles: { fontSize: 9, cellPadding: 2.5, valign: 'middle' },
-    headStyles: { fillColor: [59, 130, 246] },
+    styles: {
+      fontSize: 8.5,
+      cellPadding: 2.5,
+      valign: 'middle',
+      textColor: [30, 41, 59],
+      lineColor: [203, 213, 225],
+      lineWidth: 0.2
+    },
+    headStyles: {
+      fillColor: [37, 99, 235],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      halign: 'center'
+    },
+    alternateRowStyles: {
+      fillColor: [248, 250, 252]
+    },
     columnStyles: {
       0: { halign: 'center', cellWidth: 10 },
+      1: { cellWidth: 48 },
       2: { halign: 'center', cellWidth: 20 },
       3: { halign: 'center', cellWidth: 18 },
-      4: { halign: 'center', cellWidth: 18, fontStyle: 'bold' },
+      4: { halign: 'center', cellWidth: 16, fontStyle: 'bold' },
       5: { halign: 'center', cellWidth: 26 },
-      6: { cellWidth: 42 }
+      6: { cellWidth: 44 }
     },
-    margin: { top: 14, left: 14, right: 14 }
+    margin: { top: 14, left: margin, right: margin, bottom: 18 }
   })
+
+  // General Note
+  const trimmedGeneralNote = generalNote.value.trim()
+  if (trimmedGeneralNote) {
+    let noteY = doc.lastAutoTable.finalY + 8
+    const noteLines = doc.splitTextToSize(trimmedGeneralNote, contentWidth - 8)
+    const boxHeight = noteLines.length * 4.5 + 10
+
+    if (noteY + boxHeight > pageHeight - 18) {
+      doc.addPage()
+      noteY = 18
+    }
+
+    doc.setFillColor(248, 250, 252)
+    doc.setDrawColor(203, 213, 225)
+    doc.setLineWidth(0.3)
+    doc.roundedRect(margin, noteY, contentWidth, boxHeight, 2, 2, 'FD')
+
+    doc.setFontSize(9.5)
+    doc.setFont(undefined, 'bold')
+    doc.setTextColor(15, 23, 42)
+    doc.text('Catatan Umum:', margin + 4, noteY + 6)
+
+    doc.setFontSize(9)
+    doc.setFont(undefined, 'normal')
+    doc.setTextColor(51, 65, 85)
+    doc.text(noteLines, margin + 4, noteY + 11.5)
+  }
+
+  // Page Footer
+  const totalPages = doc.internal.getNumberOfPages()
+  for (let i = 1; i <= totalPages; i++) {
+    doc.setPage(i)
+    doc.setFontSize(8)
+    doc.setFont(undefined, 'normal')
+    doc.setTextColor(100, 116, 139)
+    doc.text(`Dicetak pada ${printDate}`, margin, pageHeight - 8)
+    doc.text(`Halaman ${i} dari ${totalPages}`, pageWidth - margin, pageHeight - 8, { align: 'right' })
+  }
 
   const safeName = `Hasil_Ujian_${subjectName}_${className}`.replace(/[^a-zA-Z0-9_-]/g, '_')
   doc.save(`${safeName}.pdf`)
+  showPrintModal.value = false
 }
 
 onMounted(async () => {
@@ -159,7 +262,7 @@ onMounted(async () => {
         <BaseButton
           variant="outline"
           :disabled="loading || filteredResults.length === 0"
-          @click="exportPDF"
+          @click="openPrintModal"
         >
           <Printer class="w-4 h-4 mr-1.5" />
           Cetak PDF
@@ -270,7 +373,6 @@ onMounted(async () => {
               <th scope="col" class="px-6 py-3 font-semibold text-center">Essay (Nilai/Total)</th>
               <th scope="col" class="px-6 py-3 font-semibold text-center">Nilai</th>
               <th scope="col" class="px-6 py-3 font-semibold text-center">Status</th>
-              <th scope="col" class="px-6 py-3 font-semibold">Catatan</th>
               <th scope="col" class="px-6 py-3 font-semibold text-center">Aksi</th>
             </tr>
           </thead>
@@ -300,14 +402,6 @@ onMounted(async () => {
                 >
                   {{ statusLabel(result) }}
                 </span>
-              </td>
-              <td class="px-6 py-4">
-                <input
-                  v-model="notes[result.studentId]"
-                  type="text"
-                  placeholder="Catatan..."
-                  class="w-full min-w-[140px] px-2.5 py-1.5 text-xs text-slate-700 bg-white border border-slate-200 rounded-md focus:outline-none focus:border-blue-500"
-                />
               </td>
               <td class="px-6 py-4 text-center">
                 <button 
@@ -352,15 +446,6 @@ onMounted(async () => {
             </div>
           </div>
           
-          <div class="mb-3">
-            <input
-              v-model="notes[result.studentId]"
-              type="text"
-              placeholder="Catatan cetak (opsional)..."
-              class="w-full px-3 py-1.5 text-xs text-slate-700 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500"
-            />
-          </div>
-          
           <BaseButton 
             v-if="result.status === 'completed'"
             block 
@@ -373,5 +458,75 @@ onMounted(async () => {
         </div>
       </div>
     </div>
+
+    <!-- Modal Cetak PDF -->
+    <BaseModal
+      :is-open="showPrintModal"
+      title="Cetak Laporan Hasil Ujian (PDF)"
+      max-width="max-w-2xl"
+      @close="showPrintModal = false"
+    >
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1.5">
+            Catatan Umum (Opsional)
+          </label>
+          <textarea
+            v-model="generalNote"
+            rows="3"
+            placeholder="Tambahkan catatan umum untuk laporan PDF ini (tidak disimpan ke database)..."
+            class="w-full px-3 py-2 text-sm text-slate-700 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+          ></textarea>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label class="block text-sm font-medium text-slate-700">
+              Catatan Per Siswa (Opsional)
+            </label>
+            <span class="text-xs text-slate-400">Hanya untuk cetak, tidak disimpan</span>
+          </div>
+          <div class="border border-slate-200 rounded-lg overflow-hidden max-h-64 overflow-y-auto">
+            <table class="w-full text-xs text-left text-slate-600">
+              <thead class="bg-slate-50 text-slate-500 uppercase border-b border-slate-200 sticky top-0">
+                <tr>
+                  <th class="px-3 py-2 font-semibold w-10 text-center">No</th>
+                  <th class="px-3 py-2 font-semibold">Nama Siswa</th>
+                  <th class="px-3 py-2 font-semibold w-16 text-center">Nilai</th>
+                  <th class="px-3 py-2 font-semibold">Catatan</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <tr v-for="(r, idx) in filteredResults" :key="r.studentId" class="hover:bg-slate-50">
+                  <td class="px-3 py-2 text-center text-slate-400">{{ idx + 1 }}</td>
+                  <td class="px-3 py-2 font-medium text-slate-800">{{ r.studentName }}</td>
+                  <td class="px-3 py-2 text-center font-semibold text-slate-800">
+                    {{ r.gradingStatus === 'WAITING_ESSAY_GRADING' ? 'Menunggu' : (r.score ?? 0) }}
+                  </td>
+                  <td class="px-3 py-1.5">
+                    <input
+                      v-model="notes[r.studentId]"
+                      type="text"
+                      placeholder="Catatan..."
+                      class="w-full px-2 py-1 text-xs text-slate-700 bg-white border border-slate-200 rounded focus:outline-none focus:border-blue-500"
+                    />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <template #footer>
+        <BaseButton variant="outline" @click="showPrintModal = false">
+          Batal
+        </BaseButton>
+        <BaseButton variant="primary" @click="exportPDF">
+          <Printer class="w-4 h-4 mr-1.5" />
+          Download PDF
+        </BaseButton>
+      </template>
+    </BaseModal>
   </div>
 </template>
