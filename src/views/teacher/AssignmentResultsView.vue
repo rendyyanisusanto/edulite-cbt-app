@@ -98,12 +98,12 @@ onMounted(async () => {
       </div>
       <div class="flex gap-2">
         <BaseButton
-          v-if="expiredCount > 0"
+          
           variant="outline"
           :disabled="regenerating"
           @click="regenerateExpired"
         >
-          {{ regenerating ? 'Memproses...' : `Generate Ulang Nilai (${expiredCount} Waktu Habis)` }}
+          {{ regenerating ? 'Memproses...' : 'Regenerate Nilai' }}
         </BaseButton>
         <BaseButton 
           v-if="summary.essayPending > 0"
