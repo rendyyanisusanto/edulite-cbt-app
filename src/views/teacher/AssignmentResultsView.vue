@@ -4,7 +4,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAssignmentStore } from '@/stores/assignment'
 import { useResultStore } from '@/stores/result'
 import { storeToRefs } from 'pinia'
-import { ArrowLeft, Search, Filter, AlertCircle, Eye, Users, CheckCircle2, Clock, Activity } from 'lucide-vue-next'
+import { ArrowLeft, Search, Filter, AlertCircle, Eye, Users, CheckCircle2, Clock, Activity, Printer } from 'lucide-vue-next'
+import jsPDF from 'jspdf'
+import autoTable from 'jspdf-autotable'
 import BaseInput from '@/components/common/BaseInput.vue'
 import BaseSelect from '@/components/common/BaseSelect.vue'
 import BaseButton from '@/components/common/BaseButton.vue'
@@ -50,6 +52,7 @@ const filteredResults = computed(() => {
 
 const expiredCount = computed(() => assignmentResults.value.filter(r => r.attemptStatus === 'TIME_EXPIRED').length)
 const regenerating = ref(false)
+const notes = ref({})
 
 const statusLabel = (r) => {
   if (r.attemptStatus === 'TIME_EXPIRED') return 'Waktu Habis'
@@ -71,6 +74,62 @@ const regenerateExpired = async () => {
   } finally {
     regenerating.value = false
   }
+}
+
+const exportPDF = () => {
+  if (filteredResults.value.length === 0) {
+    alert('Tidak ada data hasil ujian untuk dicetak')
+    return
+  }
+
+  const doc = new jsPDF()
+  const subjectName = assignment.value?.subject?.name || '-'
+  const className = assignment.value?.class?.name || '-'
+  const examTitle = assignment.value?.exam?.title || '-'
+
+  doc.setFontSize(15)
+  doc.setFont(undefined, 'bold')
+  doc.text(`Hasil Ujian: ${subjectName}`, 14, 16)
+
+  doc.setFontSize(10)
+  doc.setFont(undefined, 'normal')
+  doc.text(`Kelas: ${className}  |  Ujian: ${examTitle}`, 14, 23)
+  doc.text(
+    `Peserta: ${summary.value.participants}  |  Selesai: ${summary.value.completed}  |  Belum Selesai: ${summary.value.pending}  |  Rata-rata: ${summary.value.average}`,
+    14,
+    29
+  )
+
+  const tableData = filteredResults.value.map((r, index) => [
+    index + 1,
+    r.studentName,
+    `${r.objective?.correct || 0} / ${r.objective?.wrong || 0}`,
+    r.essay?.total > 0 ? `${r.essay?.graded || 0} / ${r.essay?.total}` : '-',
+    r.gradingStatus === 'WAITING_ESSAY_GRADING' ? 'Menunggu' : (r.score ?? 0),
+    statusLabel(r),
+    notes.value[r.studentId] || ''
+  ])
+
+  autoTable(doc, {
+    startY: 35,
+    head: [['No', 'Nama Siswa', 'PG (B/S)', 'Essay', 'Nilai', 'Status', 'Catatan']],
+    body: tableData,
+    theme: 'grid',
+    styles: { fontSize: 9, cellPadding: 2.5, valign: 'middle' },
+    headStyles: { fillColor: [59, 130, 246] },
+    columnStyles: {
+      0: { halign: 'center', cellWidth: 10 },
+      2: { halign: 'center', cellWidth: 20 },
+      3: { halign: 'center', cellWidth: 18 },
+      4: { halign: 'center', cellWidth: 18, fontStyle: 'bold' },
+      5: { halign: 'center', cellWidth: 26 },
+      6: { cellWidth: 42 }
+    },
+    margin: { top: 14, left: 14, right: 14 }
+  })
+
+  const safeName = `Hasil_Ujian_${subjectName}_${className}`.replace(/[^a-zA-Z0-9_-]/g, '_')
+  doc.save(`${safeName}.pdf`)
 }
 
 onMounted(async () => {
@@ -96,14 +155,22 @@ onMounted(async () => {
         <h1 class="text-2xl font-bold text-slate-900 leading-tight">Hasil Ujian: {{ assignment?.subject?.name }}</h1>
         <p class="text-slate-600 mt-1">{{ assignment?.class?.name }} &mdash; {{ assignment?.exam?.title }}</p>
       </div>
-      <div class="flex gap-2">
+      <div class="flex flex-wrap gap-2">
         <BaseButton
-          
+          variant="outline"
+          :disabled="loading || filteredResults.length === 0"
+          @click="exportPDF"
+        >
+          <Printer class="w-4 h-4 mr-1.5" />
+          Cetak PDF
+        </BaseButton>
+        <BaseButton
+          v-if="expiredCount > 0"
           variant="outline"
           :disabled="regenerating"
           @click="regenerateExpired"
         >
-          {{ regenerating ? 'Memproses...' : 'Regenerate Nilai' }}
+          {{ regenerating ? 'Memproses...' : `Generate Ulang Nilai (${expiredCount} Waktu Habis)` }}
         </BaseButton>
         <BaseButton 
           v-if="summary.essayPending > 0"
@@ -203,6 +270,7 @@ onMounted(async () => {
               <th scope="col" class="px-6 py-3 font-semibold text-center">Essay (Nilai/Total)</th>
               <th scope="col" class="px-6 py-3 font-semibold text-center">Nilai</th>
               <th scope="col" class="px-6 py-3 font-semibold text-center">Status</th>
+              <th scope="col" class="px-6 py-3 font-semibold">Catatan</th>
               <th scope="col" class="px-6 py-3 font-semibold text-center">Aksi</th>
             </tr>
           </thead>
@@ -232,6 +300,14 @@ onMounted(async () => {
                 >
                   {{ statusLabel(result) }}
                 </span>
+              </td>
+              <td class="px-6 py-4">
+                <input
+                  v-model="notes[result.studentId]"
+                  type="text"
+                  placeholder="Catatan..."
+                  class="w-full min-w-[140px] px-2.5 py-1.5 text-xs text-slate-700 bg-white border border-slate-200 rounded-md focus:outline-none focus:border-blue-500"
+                />
               </td>
               <td class="px-6 py-4 text-center">
                 <button 
@@ -274,6 +350,15 @@ onMounted(async () => {
               <p>PG B/S: <span class="font-bold text-slate-700">{{ result.objective?.correct || 0 }}/{{ result.objective?.wrong || 0 }}</span></p>
               <p>Essay: <span class="font-bold text-slate-700">{{ result.essay?.graded || 0 }}/{{ result.essay?.total || 0 }}</span></p>
             </div>
+          </div>
+          
+          <div class="mb-3">
+            <input
+              v-model="notes[result.studentId]"
+              type="text"
+              placeholder="Catatan cetak (opsional)..."
+              class="w-full px-3 py-1.5 text-xs text-slate-700 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500"
+            />
           </div>
           
           <BaseButton 
